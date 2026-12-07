@@ -1,0 +1,9 @@
+# 运行时无第三方 Python 依赖，Python 3.10+ 标准库即可。
+#
+# 必需外部服务：
+# - 任意 OpenAI-compatible 大模型端点（云端或本地 Ollama），
+#   通过 HRG_LLM_BASE_URL / HRG_LLM_API_KEY / HRG_LLM_MODEL 配置。
+#   未配置时正式运行会拒绝启动或返回 503。
+#
+# 可选开发工具（不安装也不影响运行）：
+# - Node.js + Playwright：用于 scripts/ui_check.js 浏览器自检

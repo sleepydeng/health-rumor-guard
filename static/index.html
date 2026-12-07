@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="康谣智鉴：AI 赋能健康科普网络谣言检测、C1-C13 多维标注、风险分级与辟谣科普卡生成。">
+  <meta name="theme-color" content="#f9f9f9">
+  <title>康谣智鉴 · 健康科普谣言检测与分级处置</title>
+  <script>
+    try {
+      var savedTheme = localStorage.getItem("hrg-theme");
+      var preferred = savedTheme || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.dataset.theme = preferred;
+    } catch (e) {}
+  </script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23257de0'/%3E%3Cpath d='M16 7v18M7 16h18' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path d="M16 3.5 26 7v7.4c0 6.6-4.3 11.3-10 13.1-5.7-1.8-10-6.5-10-13.1V7l10-3.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M16 10.5v10M11 15.5h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <strong>康谣智鉴</strong>
+        <span>健康科普谣言检测与分级处置</span>
+      </span>
+    </div>
+    <div class="topbar-actions">
+      <span class="mode-badge" id="modeBadge">LLM + 规则 + RAG</span>
+      <a class="ghost-link" href="/api/health" target="_blank" rel="noopener">API 状态</a>
+      <button class="icon-btn theme-toggle" id="themeToggle" type="button" aria-label="切换深色/浅色主题" title="切换主题">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M20 14.2A8 8 0 0 1 9.8 4 8 8 0 1 0 20 14.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="shell" id="main">
+    <section class="input-panel card" aria-labelledby="inputTitle">
+      <div class="panel-heading">
+        <div>
+          <h1 id="inputTitle">研判一条健康信息</h1>
+          <p class="muted">粘贴短视频文案、直播话术、图文内容，或选择下方示例。</p>
+        </div>
+        <span class="eyebrow">C1–C13</span>
+      </div>
+
+      <label class="field-label" for="textInput">待研判内容</label>
+      <div class="textarea-wrap">
+        <textarea id="textInput" maxlength="4000" rows="7" placeholder="例如：每天一贴，7天停掉降压药，血糖从18降到5.8，加微信领体验装……"></textarea>
+        <span class="char-count" id="charCount">0 / 4000</span>
+      </div>
+
+      <div class="sample-strip">
+        <span class="sample-label">示例</span>
+        <div class="sample-chips" id="sampleChips" aria-label="示例案例"></div>
+      </div>
+
+      <div class="meta-grid">
+        <div class="field">
+          <label class="field-label" for="platformSelect">发布平台</label>
+          <select id="platformSelect">
+            <option value="其他">其他 / 未知</option>
+            <option value="抖音">抖音</option>
+            <option value="快手">快手</option>
+            <option value="视频号">视频号</option>
+            <option value="小红书">小红书</option>
+            <option value="B站">B站</option>
+            <option value="微博">微博</option>
+            <option value="微信公众号">微信公众号</option>
+            <option value="微信朋友圈">微信朋友圈</option>
+            <option value="微信群">微信群</option>
+            <option value="电商直播">电商直播</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="accountInput">关联账号数</label>
+          <input id="accountInput" type="number" min="1" max="100000" step="1" value="1" inputmode="numeric">
+        </div>
+        <div class="field">
+          <label class="field-label" for="viewsInput">播放 / 浏览</label>
+          <input id="viewsInput" type="number" min="0" max="2000000000" step="1000" value="0" inputmode="numeric">
+        </div>
+      </div>
+
+      <details class="advanced">
+        <summary>高级设置：AI 技术标注与易感受众</summary>
+        <div class="advanced-grid">
+          <fieldset class="check-group">
+            <legend>制假 / 生成技术</legend>
+            <div id="techniquesGroup"></div>
+          </fieldset>
+          <fieldset class="check-group">
+            <legend>重点受众</legend>
+            <div id="audienceGroup"></div>
+          </fieldset>
+        </div>
+      </details>
+
+      <div class="actions">
+        <button class="primary-btn" id="analyzeBtn" type="button">
+          <span class="btn-label">开始研判</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+        <button class="secondary-btn" id="clearBtn" type="button">清空</button>
+        <span class="hint">Ctrl / ⌘ + Enter 快速研判</span>
+      </div>
+      <p class="micro-note">大模型为必需组件；规则 + 可信知识库负责证据与评分护栏。输入会发送到所配置的模型端点，请遵守相应隐私政策。</p>
+    </section>
+
+    <section class="result-panel" aria-live="polite" aria-busy="false" id="resultPanel">
+      <div class="empty-state card" id="emptyState">
+        <div class="empty-illustration" aria-hidden="true">
+          <svg viewBox="0 0 120 96" fill="none">
+            <rect x="10" y="12" width="100" height="64" rx="10" stroke="currentColor" stroke-width="2"/>
+            <path d="M28 34h44M28 46h30M28 58h22" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="86" cy="58" r="14" fill="var(--surface-1)" stroke="currentColor" stroke-width="2"/>
+            <path d="M86 51v9M86 64v.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+            <path d="M38 84h44" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <h2>从一条可疑信息开始</h2>
+        <p>系统会给出真实性判定、C2–C12 多维标签、C13 风险等级、监管归口，以及可直接转发的辟谣科普卡。</p>
+        <div class="empty-tags" aria-hidden="true">
+          <span>夸大功效</span><span>停药诱导</span><span>AI 换脸</span><span>矩阵分发</span><span>老年群体</span><span>重大风险</span>
+        </div>
+      </div>
+
+      <div class="result" id="result" hidden>
+        <section class="result-head card">
+          <div class="verdict-block">
+            <div class="verdict-badge" id="verdictBadge">
+              <span class="badge-icon" id="verdictIcon">!</span>
+              <span id="verdictLabel">谣言</span>
+            </div>
+            <h2 id="verdictTitle">判定结论</h2>
+            <p class="verdict-summary" id="verdictSummary"></p>
+            <div class="verdict-meta">
+              <span>置信度 <strong id="verdictConfidence">--</strong></span>
+              <span class="dot-sep" aria-hidden="true">·</span>
+              <span>判定来源 <strong id="verdictSource">--</strong></span>
+              <span class="dot-sep" aria-hidden="true">·</span>
+              <span>案件 <strong id="caseId">--</strong></span>
+            </div>
+          </div>
+          <div class="score-block">
+            <div class="score-topline">
+              <span class="score-label">综合风险评分</span>
+              <span class="level-pill" id="riskLevelPill"><span class="level-icon" id="riskIcon">!</span><span id="riskLevelText">重大</span></span>
+            </div>
+            <div class="hero-score"><span id="riskScore">--</span><span class="hero-unit">/100</span></div>
+            <div class="meter" id="riskMeter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="综合风险评分">
+              <div class="meter-fill" id="riskMeterFill"></div>
+              <span class="meter-tick" style="left:25%"></span>
+              <span class="meter-tick" style="left:50%"></span>
+              <span class="meter-tick" style="left:75%"></span>
+            </div>
+            <div class="meter-scale" aria-hidden="true"><span>0</span><span>一般</span><span>较大</span><span>重大</span><span>100</span></div>
+            <p class="risk-response" id="riskResponse"></p>
+          </div>
+        </section>
+
+        <section class="kpi-row" aria-label="研判摘要">
+          <div class="kpi"><span class="kpi-label">风险置信度</span><strong id="kpiConfidence">--</strong></div>
+          <div class="kpi"><span class="kpi-label">命中标签</span><strong id="kpiLabels">--</strong></div>
+          <div class="kpi"><span class="kpi-label">知识库证据</span><strong id="kpiEvidence">--</strong></div>
+          <div class="kpi"><span class="kpi-label">研判耗时</span><strong id="kpiTime">--</strong></div>
+        </section>
+
+        <nav class="tabs" aria-label="结果视图">
+          <button class="tab is-active" type="button" data-tab="overview" aria-selected="true">总览</button>
+          <button class="tab" type="button" data-tab="dimensions" aria-selected="false">多维标签</button>
+          <button class="tab" type="button" data-tab="evidence" aria-selected="false">证据与归口</button>
+          <button class="tab" type="button" data-tab="card" aria-selected="false">科普辟谣卡</button>
+          <button class="tab" type="button" data-tab="json" aria-selected="false">原始 JSON</button>
+        </nav>
+
+        <section class="tab-panel is-active" id="tab-overview" aria-labelledby="tab-overview">
+          <div class="overview-grid">
+            <div class="card narrative-card">
+              <div class="section-heading">
+                <h3>研判说明</h3>
+                <span class="muted">规则可回溯</span>
+              </div>
+              <p class="narrative" id="narrative"></p>
+              <ul class="bullet-list" id="narrativeBullets"></ul>
+              <div class="llm-comment" id="llmCommentWrap" hidden>
+                <div class="llm-comment-head">
+                  <span class="llm-kicker">LLM 复核意见</span>
+                  <span class="muted" id="llmCommentMeta"></span>
+                </div>
+                <p id="llmComment"></p>
+              </div>
+            </div>
+            <div class="card risk-chart-card">
+              <div class="section-heading">
+                <h3>风险贡献</h3>
+                <span class="muted">按标签权重计分</span>
+              </div>
+              <div class="bar-chart" id="riskBars" role="list" aria-label="风险贡献条形图"></div>
+              <p class="chart-footnote" id="riskFootnote"></p>
+              <details class="data-table">
+                <summary>查看数据表</summary>
+                <div class="table-scroll">
+                  <table>
+                    <thead><tr><th>维度</th><th>标签</th><th class="num">分值</th></tr></thead>
+                    <tbody id="riskTableBody"></tbody>
+                  </table>
+                </div>
+              </details>
+            </div>
+          </div>
+          <div class="card adjustment-card" id="adjustmentCard" hidden>
+            <div class="section-heading"><h3>分级规则调整</h3><span class="muted">兜底与上限</span></div>
+            <ul class="bullet-list" id="adjustmentList"></ul>
+          </div>
+        </section>
+
+        <section class="tab-panel" id="tab-dimensions" aria-labelledby="tab-dimensions">
+          <div class="dimension-grid" id="dimensionGrid"></div>
+        </section>
+
+        <section class="tab-panel" id="tab-evidence" aria-labelledby="tab-evidence">
+          <div class="card">
+            <div class="section-heading"><h3>可信知识库证据</h3><span class="muted" id="evidenceCount">0 条</span></div>
+            <div class="evidence-list" id="evidenceList"></div>
+          </div>
+          <div class="card">
+            <div class="section-heading"><h3>监管归口与处置建议</h3><span class="muted">C12</span></div>
+            <div class="routing-list" id="routingList"></div>
+            <div class="action-box">
+              <h4>建议动作</h4>
+              <ul class="bullet-list" id="actionList"></ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab-panel" id="tab-card" aria-labelledby="tab-card">
+          <div class="science-card" id="scienceCard">
+            <div class="science-card-head">
+              <span class="science-kicker">辟谣科普卡</span>
+              <h3 id="cardTitle"></h3>
+            </div>
+            <div class="science-section">
+              <span class="science-label">网传说法</span>
+              <p id="cardClaim"></p>
+            </div>
+            <div class="science-section">
+              <span class="science-label">事实核查</span>
+              <p id="cardTruth"></p>
+            </div>
+            <div class="science-section" id="cardWhyWrap">
+              <span class="science-label">为什么</span>
+              <p id="cardWhy"></p>
+            </div>
+            <div class="science-section">
+              <span class="science-label">建议</span>
+              <ul class="bullet-list" id="cardAdvice"></ul>
+            </div>
+            <div class="science-section" id="cardSourcesWrap">
+              <span class="science-label">参考来源</span>
+              <ul class="source-list" id="cardSources"></ul>
+            </div>
+            <div class="science-foot">
+              <span class="level-pill" id="cardRiskPill">--</span>
+              <div class="card-actions">
+                <button class="secondary-btn small" id="copyCardBtn" type="button">复制文案</button>
+                <button class="secondary-btn small" id="downloadCardBtn" type="button">下载 .md</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab-panel" id="tab-json" aria-labelledby="tab-json">
+          <div class="card">
+            <div class="section-heading">
+              <h3>结构化结果</h3>
+              <button class="secondary-btn small" id="downloadJsonBtn" type="button">下载 JSON</button>
+            </div>
+            <pre class="json-view" id="jsonView" tabindex="0"></pre>
+          </div>
+        </section>
+
+        <p class="disclaimer" id="disclaimer"></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>康谣智鉴 · 参考 HRDE（arXiv:2407.00668）的检索增强与可解释思路，扩展为 C1–C13 多维标注与分级处置。</p>
+    <p class="muted">辅助研判工具，不替代医生诊断、监管部门认定或司法裁判。</p>
+  </footer>
+
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <noscript><p class="noscript">本页面需要启用 JavaScript 才能进行研判。</p></noscript>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
