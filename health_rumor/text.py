@@ -127,7 +127,16 @@ def is_negated(text: str, start: int, window: int = 5) -> bool:
     for phrase in _NON_NEGATING:
         if prefix.endswith(phrase):
             return False
-    return any(prefix.endswith(neg) for neg in _NEGATORS)
+    if any(prefix.endswith(neg) for neg in _NEGATORS):
+        return True
+    # 处理“不能说/不能认为 X”这类否定转述，避免把辟谣表述当成断言。
+    return bool(
+        re.search(
+            r"(不|无|没|未|非|别|勿|禁|缺乏|没有|并非|无法|不能|不可|不要|不必|无需)"
+            r"(说|称|讲|认为|觉得|相信|算|叫)$",
+            prefix,
+        )
+    )
 
 
 def is_question_context(text: str, start: int, end: int, window: int = 4) -> bool:
@@ -136,7 +145,13 @@ def is_question_context(text: str, start: int, end: int, window: int = 4) -> boo
     left = text[max(0, start - 6):start]
     if re.match(r"\s*(吗|呢|么|？|\?)", right):
         return True
-    return bool(re.search(r"(是否|会不会|能不能|该不该|真的吗)\s*$", left))
+    if re.search(r"(是否|会不会|能不能|该不该|真的吗)\s*$", left):
+        return True
+    # 处理“X 是真的吗？”这类问句：问号不在匹配紧邻位置。
+    tail = text[end:end + 12]
+    return bool(
+        re.search(r"(是真的吗|真的吗|对吗|是不是|有没有|管用吗|有效吗)\s*[？?]?\s*$", tail)
+    )
 
 
 def tokenize(text: str) -> list[str]:

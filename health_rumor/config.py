@@ -38,6 +38,7 @@ _load_dotenv()
 
 TAXONOMY_PATH = DATA_DIR / "taxonomy.json"
 FACTS_PATH = DATA_DIR / "knowledge" / "facts.jsonl"
+HEALTH_TOPICS_PATH = DATA_DIR / "knowledge" / "health_topics.json"
 SAMPLES_PATH = DATA_DIR / "samples" / "cases.jsonl"
 EVAL_PATH = DATA_DIR / "eval" / "eval_set.jsonl"
 
@@ -48,6 +49,34 @@ TOP_K_EVIDENCE = int(os.environ.get("HRG_TOP_K", "5"))
 DISCLAIMER = "本系统输出为 AI 辅助研判结果，仅供科普与监管线索初筛参考，不替代医生诊断、监管部门认定或司法裁判。"
 
 
+def _env_int(name: str, default: int, low: int | None = None, high: int | None = None) -> int:
+    try:
+        value = int(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        value = default
+    if low is not None:
+        value = max(low, value)
+    if high is not None:
+        value = min(high, value)
+    return value
+
+
+def _env_float(name: str, default: float, low: float | None = None, high: float | None = None) -> float:
+    try:
+        value = float(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        value = default
+    if low is not None:
+        value = max(low, value)
+    if high is not None:
+        value = min(high, value)
+    return value
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    return os.environ.get(name, "1" if default else "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
 @dataclass
 class LLMSettings:
     base_url: str = ""
@@ -55,6 +84,8 @@ class LLMSettings:
     model: str = ""
     timeout: int = 45
     temperature: float = 0.1
+    json_mode: bool = False
+    retries: int = 0
 
     @property
     def enabled(self) -> bool:
@@ -66,9 +97,66 @@ class LLMSettings:
             base_url=os.environ.get("HRG_LLM_BASE_URL", "").rstrip("/"),
             api_key=os.environ.get("HRG_LLM_API_KEY", ""),
             model=os.environ.get("HRG_LLM_MODEL", ""),
-            timeout=int(os.environ.get("HRG_LLM_TIMEOUT", "45")),
-            temperature=float(os.environ.get("HRG_LLM_TEMPERATURE", "0.1")),
+            timeout=_env_int("HRG_LLM_TIMEOUT", 45, 1),
+            temperature=_env_float("HRG_LLM_TEMPERATURE", 0.1, 0.0, 2.0),
+            json_mode=_env_bool("HRG_LLM_JSON_MODE", False),
+            retries=_env_int("HRG_LLM_RETRIES", 0, 0, 1),
         )
+
+
+@dataclass(frozen=True)
+class ClaimSettings:
+    mode: str = "off"
+    max_claims: int = 5
+    max_queries: int = 3
+    top_k: int = 3
+    evidence_max: int = 6
+    max_llm_calls: int = 2
+    min_valid_ratio: float = 0.5
+    temperature: float = 0.0
+    model: str = ""
+    extract_max_tokens: int = 900
+    verify_max_tokens: int = 2000
+    auto_min_chars: int = 12
+    batch_max_items: int = 20
+    model_only_rumor_conf: float = 0.8
+    kb_semantic_min_score: float = 0.25
+    merge_dimensions: bool = False
+    providers: tuple[str, ...] = ("local_kb", "model_knowledge")
+
+    @classmethod
+    def from_env(cls) -> "ClaimSettings":
+        mode = os.environ.get("HRG_CLAIM_MODE", "off").strip().lower()
+        if mode not in {"off", "auto", "always"}:
+            mode = "off"
+        providers = tuple(
+            item.strip()
+            for item in os.environ.get("HRG_EVIDENCE_PROVIDERS", "local_kb,model_knowledge").split(",")
+            if item.strip()
+        ) or ("local_kb",)
+        return cls(
+            mode=mode,
+            max_claims=_env_int("HRG_CLAIM_MAX", 5, 1, 8),
+            max_queries=_env_int("HRG_CLAIM_MAX_QUERIES", 3, 1, 5),
+            top_k=_env_int("HRG_CLAIM_TOP_K", 3, 1, 10),
+            evidence_max=_env_int("HRG_CLAIM_EVIDENCE_MAX", 6, 1, 12),
+            max_llm_calls=_env_int("HRG_CLAIM_MAX_LLM_CALLS", 2, 1, 3),
+            min_valid_ratio=_env_float("HRG_CLAIM_MIN_VALID_RATIO", 0.5, 0.0, 1.0),
+            temperature=_env_float("HRG_CLAIM_TEMPERATURE", 0.0, 0.0, 1.0),
+            model=os.environ.get("HRG_CLAIM_MODEL", "").strip(),
+            extract_max_tokens=_env_int("HRG_CLAIM_EXTRACT_MAX_TOKENS", 900, 200, 4000),
+            verify_max_tokens=_env_int("HRG_CLAIM_VERIFY_MAX_TOKENS", 2000, 400, 8000),
+            auto_min_chars=_env_int("HRG_CLAIM_AUTO_MIN_CHARS", 12, 1, 4000),
+            batch_max_items=_env_int("HRG_CLAIM_BATCH_MAX_ITEMS", 20, 1, 100),
+            model_only_rumor_conf=_env_float("HRG_MODEL_ONLY_RUMOR_CONF", 0.8, 0.0, 1.0),
+            kb_semantic_min_score=_env_float("HRG_KB_SEMANTIC_MIN_SCORE", 0.25, 0.0, 1.0),
+            merge_dimensions=_env_bool("HRG_CLAIM_MERGE_DIMENSIONS", False),
+            providers=providers,
+        )
+
+
+def claim_settings() -> ClaimSettings:
+    return ClaimSettings.from_env()
 
 
 def degraded_allowed() -> bool:

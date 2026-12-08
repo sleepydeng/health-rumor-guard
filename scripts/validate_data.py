@@ -3,10 +3,11 @@
 
 运行：
     python scripts/validate_data.py
+    python scripts/validate_data.py --strict
 """
 from __future__ import annotations
 
-import json
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -14,29 +15,44 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from health_rumor.config import FACTS_PATH  # noqa: E402
+from health_rumor.kb_schema import (  # noqa: E402
+    Issue,
+    check_eval_false_positives,
+    check_guard_corpus,
+    discover_eval_files,
+    load_health_topics,
+    read_jsonl,
+    validate_eval_file,
+    validate_fact_file,
+)
+from health_rumor.retrieval import KnowledgeBase  # noqa: E402
 from health_rumor.taxonomy import load_taxonomy  # noqa: E402
 
 DATA = ROOT / "data"
-EVAL_FILES = [
-    DATA / "eval" / "eval_set.jsonl",
-    DATA / "eval" / "heldout_set.jsonl",
-    DATA / "eval" / "test_set.jsonl",
-]
+EVAL_DIR = DATA / "eval"
+GUARD_PATH = DATA / "knowledge" / "guard_cases.jsonl"
+REQUIRED_EVAL_FILES = {
+    "eval_set.jsonl",
+    "heldout_set.jsonl",
+    "test_set.jsonl",
+    "phase2_heldout.jsonl",
+    "phase2b_heldout.jsonl",
+}
 
 
-def read_jsonl(path: Path) -> list[dict]:
-    rows = []
-    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            rows.append(json.loads(line))
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"{path}:{line_no} JSON 错误：{exc}") from exc
-    return rows
+def _print_issues(issues: list[Issue], *, prefix: str = "") -> None:
+    for item in issues:
+        print(f"{prefix}[{item.level}] {item.message}")
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="校验分类体系、知识库、示例与评测集")
+    parser.add_argument("--facts", default=str(FACTS_PATH), help="知识卡 JSONL")
+    parser.add_argument("--eval-dir", default=str(EVAL_DIR), help="评测集目录")
+    parser.add_argument("--strict", action="store_true", help="警告也视为失败")
+    args = parser.parse_args()
+
     errors: list[str] = []
     warnings: list[str] = []
 
@@ -53,27 +69,22 @@ def main() -> None:
                     errors.append(f"{dim.code}/{label.label} 信号正则错误：{signal} ({exc})")
     print(f"分类体系：{len(taxonomy.dimensions)} 个维度，{sum(len(d.labels) for d in taxonomy.dimensions)} 个标签")
 
-    facts = read_jsonl(DATA / "knowledge" / "facts.jsonl")
-    ids = set()
-    for fact in facts:
-        fid = fact.get("id")
-        if not fid:
-            errors.append("存在缺少 id 的知识卡")
-            continue
-        if fid in ids:
-            errors.append(f"知识卡 id 重复：{fid}")
-        ids.add(fid)
-        for key in ("title", "fact", "explanation", "misinfo_patterns", "support_patterns", "sources"):
-            if key not in fact:
-                errors.append(f"{fid} 缺少字段 {key}")
-        for pat in fact.get("misinfo_patterns", []) + fact.get("support_patterns", []):
-            try:
-                re.compile(pat)
-            except re.error as exc:
-                errors.append(f"{fid} 正则错误：{pat} ({exc})")
-        if not fact.get("sources"):
-            warnings.append(f"{fid} 没有参考来源")
-    print(f"知识库：{len(facts)} 张事实卡")
+    catalog = load_health_topics()
+    c11_labels = taxonomy.valid_labels("C11")
+    c10_labels = taxonomy.valid_labels("C10")
+    fact_report = validate_fact_file(
+        args.facts,
+        catalog=catalog,
+        c11_labels=c11_labels,
+        c10_labels=c10_labels,
+    )
+    for item in fact_report.issues:
+        if item.level == "error":
+            errors.append(item.message)
+        else:
+            warnings.append(item.message)
+    active_count = len(fact_report.active_rows)
+    print(f"知识库：{active_count} 张有效卡 / {len(fact_report.rows)} 张总卡")
 
     samples = read_jsonl(DATA / "samples" / "cases.jsonl")
     sample_ids = set()
@@ -89,36 +100,65 @@ def main() -> None:
             errors.append(f"示例 {sid} 平台未登记：{platform}")
     print(f"示例：{len(samples)} 条")
 
-    for path in EVAL_FILES:
-        if not path.is_file():
-            warnings.append(f"评测文件不存在：{path}")
+    eval_files = discover_eval_files(args.eval_dir)
+    found_names = {path.name for path in eval_files}
+    for name in sorted(REQUIRED_EVAL_FILES - found_names):
+        errors.append(f"缺少必需评测文件：{name}")
+    facts_by_id = {row["id"]: row for row in fact_report.active_rows}
+    all_eval_rows: dict[str, list[dict]] = {}
+    seen_case_ids: dict[str, str] = {}
+    for path in eval_files:
+        try:
+            rows = read_jsonl(path)
+        except ValueError as exc:
+            errors.append(str(exc))
             continue
-        rows = read_jsonl(path)
+        all_eval_rows[path.name] = rows
         for item in rows:
-            gold = item.get("gold", {})
-            if gold.get("verdict") not in taxonomy.verdict_names:
-                errors.append(f"{path.name}/{item.get('id')} verdict 非法：{gold.get('verdict')}")
-            if gold.get("risk_level") not in {x["label"] for x in taxonomy.risk_levels}:
-                errors.append(f"{path.name}/{item.get('id')} risk_level 非法：{gold.get('risk_level')}")
-            for code, labels in gold.get("dimensions", {}).items():
-                if code not in codes:
-                    errors.append(f"{path.name}/{item.get('id')} 维度非法：{code}")
-                    continue
-                valid = taxonomy.valid_labels(code)
-                for label in labels:
-                    if label not in valid:
-                        errors.append(f"{path.name}/{item.get('id')} {code} 标签非法：{label}")
-            fact_id = gold.get("evidence_fact")
-            if fact_id and fact_id not in ids:
-                errors.append(f"{path.name}/{item.get('id')} evidence_fact 不存在：{fact_id}")
+            cid = str(item.get("id", ""))
+            if cid in seen_case_ids and seen_case_ids[cid] != path.name:
+                warnings.append(f"评测 id 跨文件重复：{cid}（{seen_case_ids[cid]} / {path.name}）")
+            seen_case_ids.setdefault(cid, path.name)
+        eval_issues = validate_eval_file(path, facts_by_id=facts_by_id, taxonomy=taxonomy)
+        for item in eval_issues:
+            if item.level == "error":
+                errors.append(item.message)
+            else:
+                warnings.append(item.message)
         print(f"评测集 {path.name}：{len(rows)} 条")
+
+    if GUARD_PATH.is_file():
+        try:
+            guard_cases = read_jsonl(GUARD_PATH)
+            kb = KnowledgeBase(args.facts)
+            for item in check_guard_corpus(kb, guard_cases):
+                if item.level == "error":
+                    errors.append(item.message)
+                else:
+                    warnings.append(item.message)
+            for name, rows in all_eval_rows.items():
+                if name in {"phase1_heldout.jsonl", "phase2_heldout.jsonl", "phase2b_heldout.jsonl"}:
+                    continue
+                for item in check_eval_false_positives(kb, rows):
+                    if item.level == "error":
+                        errors.append(item.message)
+                    else:
+                        warnings.append(item.message)
+            print(f"Guard 语料：{len(guard_cases)} 条")
+        except ValueError as exc:
+            errors.append(f"Guard 检查失败：{exc}")
+    else:
+        warnings.append(f"缺少 Guard 语料：{GUARD_PATH}")
 
     for warning in warnings:
         print(f"[警告] {warning}")
-    if errors:
+    if errors or (args.strict and warnings):
         print("\n校验失败：")
         for error in errors:
             print(f"  - {error}")
+        if args.strict:
+            for warning in warnings:
+                print(f"  - [warning-as-error] {warning}")
         raise SystemExit(1)
     print("\n校验通过。")
 

@@ -182,6 +182,7 @@
         <nav class="tabs" aria-label="结果视图">
           <button class="tab is-active" type="button" data-tab="overview" aria-selected="true">总览</button>
           <button class="tab" type="button" data-tab="dimensions" aria-selected="false">多维标签</button>
+          <button class="tab" type="button" data-tab="claims" aria-selected="false">主张证据</button>
           <button class="tab" type="button" data-tab="evidence" aria-selected="false">证据与归口</button>
           <button class="tab" type="button" data-tab="card" aria-selected="false">科普辟谣卡</button>
           <button class="tab" type="button" data-tab="json" aria-selected="false">原始 JSON</button>
@@ -230,6 +231,14 @@
 
         <section class="tab-panel" id="tab-dimensions" aria-labelledby="tab-dimensions">
           <div class="dimension-grid" id="dimensionGrid"></div>
+        </section>
+
+        <section class="tab-panel" id="tab-claims" aria-labelledby="tab-claims">
+          <div class="card">
+            <div class="section-heading"><h3>主张-证据账本</h3><span class="muted" id="claimCount">0 条</span></div>
+            <div class="claim-list" id="claimList"></div>
+            <div class="claim-notices" id="claimNotices"></div>
+          </div>
         </section>
 
         <section class="tab-panel" id="tab-evidence" aria-labelledby="tab-evidence">

@@ -1,0 +1,133 @@
+{
+  "version": "1.0.0",
+  "updated": "2026-12-08",
+  "description": "知识卡健康主题受控词表。每张卡 health_topics 的首项为主主题；目标数为第一阶段 200 张 active 卡的分主题配额。",
+  "topics": [
+    {
+      "topic": "心脑血管",
+      "definition": "高血压、卒中、冠心病、抗凝、血脂及血管相关健康误区",
+      "target_phase1": 18,
+      "priority": 1,
+      "examples": ["高血压", "脑梗", "阿司匹林", "冲血管", "心梗"]
+    },
+    {
+      "topic": "内分泌与代谢",
+      "definition": "糖尿病、甲状腺、痛风、血脂、肥胖及代谢相关误区",
+      "target_phase1": 15,
+      "priority": 1,
+      "examples": ["糖尿病", "降糖药", "甲状腺结节", "痛风", "胰岛素"]
+    },
+    {
+      "topic": "肿瘤防治",
+      "definition": "癌症预防、筛查、治疗、饮食及抗癌产品相关误区",
+      "target_phase1": 14,
+      "priority": 1,
+      "examples": ["致癌", "饿死癌细胞", "抗癌食物", "化疗", "肿瘤标志物"]
+    },
+    {
+      "topic": "呼吸系统与感染",
+      "definition": "感冒、流感、咳嗽、肺炎、结核及呼吸道感染相关误区",
+      "target_phase1": 10,
+      "priority": 2,
+      "examples": ["感冒", "流感", "咳嗽", "肺炎", "抗生素"]
+    },
+    {
+      "topic": "消化系统与肝胆",
+      "definition": "胃肠、肝胆、胰腺、排毒及消化系统相关误区",
+      "target_phase1": 12,
+      "priority": 2,
+      "examples": ["养胃", "排毒", "肝胆结石", "幽门螺杆菌", "便秘"]
+    },
+    {
+      "topic": "肾与泌尿",
+      "definition": "肾脏、泌尿、男科及“补肾”相关误区",
+      "target_phase1": 7,
+      "priority": 2,
+      "examples": ["肾虚", "补肾", "透析", "尿路感染", "肾结石"]
+    },
+    {
+      "topic": "妇产与生殖健康",
+      "definition": "月经、备孕、孕期、产后、更年期及生殖健康误区",
+      "target_phase1": 8,
+      "priority": 2,
+      "examples": ["坐月子", "孕期", "避孕", "月经", "更年期"]
+    },
+    {
+      "topic": "儿童与青少年健康",
+      "definition": "儿童发热、用药、营养、发育、近视及青少年健康误区",
+      "target_phase1": 12,
+      "priority": 1,
+      "examples": ["儿童发烧", "退烧针", "长高", "近视", "手足口病"]
+    },
+    {
+      "topic": "老年健康",
+      "definition": "老年慢病管理、跌倒、认知、营养及保健品误区",
+      "target_phase1": 7,
+      "priority": 2,
+      "examples": ["老年高血压", "老年痴呆", "骨质疏松", "保健品", "跌倒"]
+    },
+    {
+      "topic": "营养与食品安全",
+      "definition": "食品添加剂、农药残留、反式脂肪、饮水、饮食搭配及食品安全误区",
+      "target_phase1": 17,
+      "priority": 1,
+      "examples": ["味精", "隔夜菜", "食品添加剂", "反式脂肪", "纯净水"]
+    },
+    {
+      "topic": "保健食品与膳食补充剂",
+      "definition": "保健食品、维生素、矿物质、益生菌、减肥及抗衰补充剂误区",
+      "target_phase1": 14,
+      "priority": 1,
+      "examples": ["保健品", "维生素", "钙片", "益生菌", "酵素"]
+    },
+    {
+      "topic": "药品与用药安全",
+      "definition": "处方药、非处方药、中药、药物相互作用、剂量及用药安全误区",
+      "target_phase1": 14,
+      "priority": 1,
+      "examples": ["抗生素", "退烧药", "中药副作用", "药物相互作用", "处方药"]
+    },
+    {
+      "topic": "疫苗与公共卫生",
+      "definition": "疫苗安全、接种、传染病防控及公共卫生相关误区",
+      "target_phase1": 9,
+      "priority": 1,
+      "examples": ["疫苗", "流感疫苗", "HPV疫苗", "群体免疫", "传染病"]
+    },
+    {
+      "topic": "中医养生与理疗",
+      "definition": "艾灸、拔罐、刮痧、推拿、食疗及中医养生相关误区",
+      "target_phase1": 9,
+      "priority": 2,
+      "examples": ["艾灸", "拔罐", "刮痧", "湿气", "食疗"]
+    },
+    {
+      "topic": "美容抗衰与皮肤",
+      "definition": "护肤、医美、美白、抗衰、脱发及皮肤健康误区",
+      "target_phase1": 9,
+      "priority": 2,
+      "examples": ["面膜", "美白丸", "玻尿酸", "抗衰", "脱发"]
+    },
+    {
+      "topic": "精神心理与睡眠",
+      "definition": "抑郁、焦虑、失眠、心理治疗及精神科用药误区",
+      "target_phase1": 9,
+      "priority": 2,
+      "examples": ["失眠", "抑郁", "焦虑", "安神茶", "安眠药"]
+    },
+    {
+      "topic": "环境与职业健康",
+      "definition": "辐射、甲醛、空气、水质、职业暴露及家居环境健康误区",
+      "target_phase1": 8,
+      "priority": 3,
+      "examples": ["辐射", "甲醛", "空气净化器", "净水器", "职业病"]
+    },
+    {
+      "topic": "骨骼、口腔与五官",
+      "definition": "颈椎腰椎、关节、口腔、牙齿、眼睛、耳朵及五官健康误区",
+      "target_phase1": 8,
+      "priority": 3,
+      "examples": ["颈椎病", "牙痛", "口腔溃疡", "白内障", "耳鸣"]
+    }
+  ]
+}

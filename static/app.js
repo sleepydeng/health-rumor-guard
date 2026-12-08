@@ -36,6 +36,17 @@
     rules: "规则研判",
     "llm+rules": "大模型 + 规则",
     "rules+llm_review": "规则 + 大模型复核",
+    "claims+local_kb": "主张 + 本地知识库",
+    "claims+model_knowledge": "主张 + 模型内部知识",
+    "claims+rules": "主张 + 规则",
+    "claims+mixed": "主张 + 混合证据",
+  };
+  const CLAIM_SOURCE_LABEL = {
+    local_kb: "知识库",
+    model_knowledge: "模型内部知识",
+    rules: "规则",
+    metadata: "标注",
+    web_search: "外部搜索",
   };
   const DIM_SOURCE = {
     rules: "规则",
@@ -350,6 +361,7 @@
     renderRiskBars(risk);
     renderAdjustments(risk);
     renderDimensions(data.dimensions || {});
+    renderClaimLedger(data);
     renderEvidence(data);
     renderRouting(data);
     renderScienceCard(data);
@@ -529,6 +541,79 @@
       }
       list.appendChild(box);
     });
+  }
+
+  function renderClaimLedger(data) {
+    const list = $("claimList");
+    const notices = $("claimNotices");
+    if (!list) return;
+    clear(list);
+    clear(notices);
+    const ledger = data.claim_ledger;
+    if (!ledger || !Array.isArray(ledger.claims) || !ledger.claims.length) {
+      $("claimCount").textContent = "0 条";
+      list.appendChild(el("p", "empty-inline", "当前结果没有主张-证据账本；可切换 HRG_CLAIM_MODE=claims/always 后重试。"));
+      return;
+    }
+    $("claimCount").textContent = `${ledger.claims.length} 条`;
+    const verdicts = new Map((ledger.claim_verdicts || []).map((item) => [item.claim_id, item]));
+    const evidence = new Map((ledger.evidence || []).map((item) => [item.claim_id, item.spans || []]));
+    ledger.claims.forEach((claim) => {
+      const box = el("article", "claim-item");
+      const top = el("div", "claim-top");
+      top.appendChild(el("h4", "claim-text", claim.text || ""));
+      const verdict = verdicts.get(claim.id) || {};
+      const pill = el("span", "pill", `${verdict.label || "存疑"} ${pct(verdict.confidence)}`);
+      setTone(pill, tone(verdict.label));
+      top.appendChild(pill);
+      box.appendChild(top);
+      const meta = el("div", "claim-meta");
+      meta.appendChild(el("span", "mini-pill", `类型 ${claim.claim_type || "other"}`));
+      meta.appendChild(el("span", "mini-pill", `语境 ${claim.stance || "unclear"}`));
+      if (claim.negated) meta.appendChild(el("span", "mini-pill", "否定"));
+      if (claim.quoted) meta.appendChild(el("span", "mini-pill", "转述"));
+      meta.appendChild(el("span", "mini-pill", `中心度 ${pct(claim.centrality)}`));
+      box.appendChild(meta);
+      if (verdict.reasoning) box.appendChild(el("p", "claim-reason", verdict.reasoning));
+      const spans = evidence.get(claim.id) || [];
+      if (spans.length) {
+        const spanBox = el("div", "claim-evidence");
+        spans.slice(0, 6).forEach((span) => {
+          const row = el("div", "claim-evidence-row");
+          row.appendChild(el("span", "mini-pill", CLAIM_SOURCE_LABEL[span.source_kind] || span.source_kind || "证据"));
+          if (span.fact_id) row.appendChild(el("span", "claim-fact-id", span.fact_id));
+          row.appendChild(el("span", "claim-evidence-title", span.title || ""));
+          const detail = el("p", "claim-evidence-detail", span.snippet || "");
+          row.appendChild(detail);
+          if (span.source_kind === "model_knowledge") {
+            row.appendChild(el("p", "claim-warning", "模型内部知识，未经外部检索核实，不构成权威引用。"));
+          }
+          if (span.citation && Array.isArray(span.sources) && span.sources.length) {
+            const sources = el("div", "evidence-sources");
+            span.sources.forEach((source) => {
+              const href = safeUrl(source.url);
+              const label = sourceLabel(source);
+              if (href) {
+                const link = el("a", "", label);
+                link.href = href;
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                sources.appendChild(link);
+              } else {
+                sources.appendChild(el("span", "", label));
+              }
+            });
+            row.appendChild(sources);
+          }
+          spanBox.appendChild(row);
+        });
+        box.appendChild(spanBox);
+      } else {
+        box.appendChild(el("p", "empty-inline", "该主张没有可用证据。"));
+      }
+      list.appendChild(box);
+    });
+    (ledger.notices || []).forEach((note) => notices.appendChild(el("p", "claim-warning", note)));
   }
 
   function renderRouting(data) {

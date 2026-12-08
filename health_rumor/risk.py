@@ -284,6 +284,15 @@ def score_risk(
             )
         score = min(score, cap)
 
+    if verdict.get("evidence_strength") == "secondary":
+        cap = int(caps.get("model_knowledge_only", 69))
+        if score > cap:
+            adjustments.append(
+                {"type": "cap", "value": cap, "rule": "CAP-模型知识", "effective": True,
+                 "reason": "结论仅依据模型内部知识，未获本地权威证据支持，风险上限"}
+            )
+        score = min(score, cap)
+
     for adj in adjustments:
         if adj["type"] == "cap":
             adj.setdefault("effective", False)
@@ -299,6 +308,8 @@ def score_risk(
     elif float(verdict.get("confidence", 0)) >= 0.5 and label_count >= 2:
         confidence = "中"
     else:
+        confidence = "低"
+    if verdict.get("evidence_strength") == "secondary":
         confidence = "低"
 
     factors.sort(key=lambda x: (-x["points"], x["code"]))

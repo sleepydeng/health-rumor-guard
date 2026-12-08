@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import os
+os.environ.setdefault("HRG_CLAIM_MODE", "off")
 import json
 import threading
 import unittest

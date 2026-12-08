@@ -156,10 +156,19 @@ def build_science_card(
     else:
         title = "这条内容与健康主题无关"
 
+    secondary = verdict.get("evidence_strength") == "secondary"
     if fact:
         truth = fact.fact
         why = fact.explanation
         sources = fact.sources
+    elif label == "谣言":
+        if secondary:
+            truth = "本地知识库暂无直接证据；模型内部知识提示该说法可能失实，建议权威机构复核。"
+            why = "模型内部知识不能替代可核验的官方来源，请以主管部门和权威指南为准。"
+        else:
+            truth = "该说法与现有权威健康知识冲突，可能误导健康决策。"
+            why = "健康结论需要可核验的证据支持，不能仅凭个案或营销话术判断。"
+        sources = []
     elif label == "误导":
         truth = "该说法包含夸大、绝对化或片面归因，不能直接作为健康决策依据。"
         why = "健康结论需要证据支持，个案体验和营销话术不能替代临床研究。"
@@ -207,6 +216,11 @@ def build_science_card(
     if source_lines:
         md_lines += ["", "**参考来源**："]
         md_lines += [f"- {item}" for item in source_lines]
+    if secondary:
+        md_lines += [
+            "",
+            "> 注意：本结论使用了模型内部知识，未经外部检索核实，不构成权威引用；请以主管部门和权威指南为准。",
+        ]
     md_lines += [
         "",
         f"**风险等级**：{risk.get('level')}（{risk.get('score')}/100）",
@@ -223,5 +237,11 @@ def build_science_card(
         "sources": sources,
         "risk_tags": risk_tags,
         "risk_level": risk.get("level"),
+        "evidence_type": (
+            "local_kb" if fact else "model_knowledge" if secondary else "rules" if label != "非健康" else "none"
+        ),
+        "source_disclaimer": (
+            "模型内部知识，未经外部检索核实，不构成权威引用" if secondary else ""
+        ),
         "markdown": "\n".join(md_lines),
     }

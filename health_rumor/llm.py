@@ -15,6 +15,7 @@ from typing import Any
 
 from .classifier import DimensionResult, LabelHit
 from .config import LLMSettings
+from .llm_client import LLMClient, LLMError
 from .taxonomy import Taxonomy
 
 class LLMUnavailableError(RuntimeError):
@@ -75,30 +76,43 @@ def _normalize_label(code: str, raw: str, valid: set[str]) -> str | None:
     return None
 
 
+def normalize_verdict(raw: str, taxonomy: Taxonomy) -> str:
+    return _normalize_verdict(raw, taxonomy)
+
+
+def validate_dimensions(raw_dims: dict, taxonomy: Taxonomy) -> dict[str, list[str]]:
+    dims: dict[str, list[str]] = {}
+    if not isinstance(raw_dims, dict):
+        return dims
+    valid_codes = {dim.code for dim in taxonomy.dimensions}
+    for code, labels in raw_dims.items():
+        if code not in valid_codes or not isinstance(labels, list):
+            continue
+        valid = taxonomy.valid_labels(code)
+        cleaned = []
+        for label in labels:
+            normalized = _normalize_label(code, label, valid)
+            if normalized and normalized not in cleaned:
+                cleaned.append(normalized)
+        if cleaned:
+            dims[code] = cleaned
+    return dims
+
+
 class LLMAdvisor:
     def __init__(self, settings: LLMSettings | None = None):
         self.settings = settings or LLMSettings.from_env()
+        self.client = LLMClient(self.settings)
 
     @property
     def enabled(self) -> bool:
         return self.settings.enabled
 
     def _endpoint(self) -> str:
-        base = self.settings.base_url.rstrip("/")
-        if base.endswith("/chat/completions"):
-            return base
-        if base.endswith("/v1"):
-            return base + "/chat/completions"
-        return base + "/v1/chat/completions"
+        return self.client.endpoint()
 
     def _post(self, payload: dict) -> dict:
-        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        headers = {"Content-Type": "application/json"}
-        if self.settings.api_key:
-            headers["Authorization"] = f"Bearer {self.settings.api_key}"
-        request = urllib.request.Request(self._endpoint(), data=data, headers=headers, method="POST")
-        with urllib.request.urlopen(request, timeout=self.settings.timeout) as response:
-            return json.loads(response.read().decode("utf-8", errors="replace"))
+        return self.client._post(payload)
 
     def _build_messages(self, text: str, meta: dict, evidence: list, taxonomy: Taxonomy) -> list[dict]:
         evidence_lines = []
@@ -136,44 +150,29 @@ class LLMAdvisor:
 
     @staticmethod
     def _extract_json(content: str) -> dict:
-        if isinstance(content, list):
-            content = "".join(str(x.get("text", "")) if isinstance(x, dict) else str(x) for x in content)
-        content = str(content or "").strip()
-        content = re.sub(r"^```(?:json)?\s*", "", content)
-        content = re.sub(r"\s*```$", "", content)
-        start, end = content.find("{"), content.rfind("}")
-        if start < 0 or end <= start:
-            raise ValueError("大模型未返回 JSON 对象")
-        fragment = content[start:end + 1]
-        # strict=False 允许字符串中出现未转义的换行/制表符，提升本地小模型的容错
-        try:
-            return json.loads(fragment, strict=False)
-        except json.JSONDecodeError:
-            # 兼容部分本地模型输出的尾逗号
-            repaired = re.sub(r",\s*([}\]])", r"\1", fragment)
-            return json.loads(repaired, strict=False)
+        return LLMClient.extract_json(content)
 
     def analyze(self, text: str, meta: dict, evidence: list, taxonomy: Taxonomy) -> dict:
         if not self.enabled:
             return {"status": "disabled", "message": "未配置大模型，使用规则 + RAG 模式"}
-        payload = {
-            "model": self.settings.model,
-            "messages": self._build_messages(text, meta, evidence, taxonomy),
-            "temperature": self.settings.temperature,
-            "max_tokens": 1200,
-        }
         try:
-            raw = self._post(payload)
-            content = raw["choices"][0]["message"]["content"]
-            data = self._extract_json(content)
+            response = self.client.chat(
+                self._build_messages(text, meta, evidence, taxonomy),
+                max_tokens=1200,
+            )
+            data = self._extract_json(response.content)
             validated = self._validate(data, taxonomy)
-            validated.update({"status": "ok", "model": self.settings.model})
+            validated.update(
+                {
+                    "status": "ok",
+                    "model": response.model,
+                    "usage": response.usage,
+                    "elapsed_ms": response.elapsed_ms,
+                }
+            )
             return validated
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:300]
-            return {"status": "error", "message": f"大模型 HTTP {exc.code}：{detail}", "model": self.settings.model}
-        except (urllib.error.URLError, TimeoutError) as exc:
-            return {"status": "error", "message": f"大模型连接失败：{exc}", "model": self.settings.model}
+        except LLMError as exc:
+            return {"status": "error", "message": str(exc), "model": self.settings.model}
         except (KeyError, IndexError, json.JSONDecodeError, ValueError) as exc:
             return {"status": "error", "message": f"大模型返回解析失败：{exc}", "model": self.settings.model}
 
@@ -185,22 +184,7 @@ class LLMAdvisor:
             confidence = 0.6
         confidence = max(0.0, min(1.0, confidence))
 
-        dims: dict[str, list[str]] = {}
-        raw_dims = data.get("dimensions", {})
-        if isinstance(raw_dims, dict):
-            for code, labels in raw_dims.items():
-                if code not in {d.code for d in taxonomy.dimensions}:
-                    continue
-                if not isinstance(labels, list):
-                    continue
-                valid = taxonomy.valid_labels(code)
-                cleaned = []
-                for label in labels:
-                    normalized = _normalize_label(code, label, valid)
-                    if normalized and normalized not in cleaned:
-                        cleaned.append(normalized)
-                if cleaned:
-                    dims[code] = cleaned
+        dims = validate_dimensions(data.get("dimensions", {}), taxonomy)
 
         comment = str(data.get("comment", "")).strip()[:1000]
         card = data.get("science_card", {})

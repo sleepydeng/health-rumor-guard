@@ -179,6 +179,7 @@ ollama rm qwen2.5:3b        # 删除模型
 - 本地模型只影响“语义复核”质量；风险分仍由规则引擎计算。
 - 如果模型输出 JSON 不稳定，优先换 7B、降低温度、缩短输入，而不是改评分规则。
 - 生产环境建议使用有 SLA 的云端模型或 GPU 部署。
+- 若启用实验性 `HRG_CLAIM_MODE=claims/always`，本地模型需要连续完成“主张抽取 + 主张核验”两次 JSON 调用；建议把 `HRG_LLM_TIMEOUT` 调到 180、`HRG_CLAIM_MAX` 调到 3，并保持 `HRG_LLM_JSON_MODE=0`（除非确认 Ollama 支持 JSON mode）。小模型两阶段 JSON 稳定性通常低于单次复核，默认不要开启。
 
 ---
 

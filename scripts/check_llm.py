@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import argparse
 import sys
 import time
 from pathlib import Path
@@ -20,12 +21,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from health_rumor.config import LLMSettings  # noqa: E402
+from health_rumor.config import ClaimSettings, LLMSettings  # noqa: E402
 from health_rumor.llm import LLMAdvisor  # noqa: E402
+from health_rumor.pipeline import Analyzer  # noqa: E402
 from health_rumor.taxonomy import load_taxonomy  # noqa: E402
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="检查大模型连通性")
+    parser.add_argument("--mode", choices=["legacy", "claims"], default="legacy")
+    args = parser.parse_args()
     settings = LLMSettings.from_env()
     print("配置检查")
     print(f"  Base URL : {settings.base_url or '(未设置)'}")
@@ -42,10 +47,29 @@ def main() -> None:
         raise SystemExit(1)
 
     print("\n正在调用模型（本地 CPU 可能需要 30–120 秒）……")
-    advisor = LLMAdvisor(settings)
     started = time.perf_counter()
+    sample_text = "高血压不用吃药，每天拍打就能根治。"
+    if args.mode == "claims":
+        analyzer = Analyzer(
+            llm=LLMAdvisor(settings),
+            require_llm=True,
+            claim_settings=ClaimSettings(mode="claims"),
+        )
+        result = analyzer.analyze(sample_text, {"platform": "微信群"}, mode="claims")
+        elapsed = time.perf_counter() - started
+        if result.get("meta", {}).get("pipeline") != "claims":
+            print(f"\n[失败] 未进入主张-证据管线：{result.get('meta', {})}")
+            raise SystemExit(1)
+        print("\n[成功] 主张-证据两阶段已连通")
+        print(f"  耗时      : {elapsed:.2f}s")
+        print(f"  判定      : {result['verdict']['label']}（{result['verdict']['source']}）")
+        print(f"  LLM 调用  : {result.get('llm', {}).get('calls', 0)} 次")
+        print(f"  claims    : {len(result.get('claim_ledger', {}).get('claims', []))} 条")
+        print(f"  核验       : {result.get('llm', {}).get('verification', {})}")
+        return
+    advisor = LLMAdvisor(settings)
     result = advisor.analyze(
-        "高血压不用吃药，每天拍打就能根治。",
+        sample_text,
         {"platform": "微信群"},
         [],
         load_taxonomy(),

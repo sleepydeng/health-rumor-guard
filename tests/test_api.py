@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
+import os
+os.environ.setdefault("HRG_CLAIM_MODE", "off")
 import json
 import os
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 
 os.environ["HRG_ALLOW_DEGRADED"] = "1"
 # 保证测试不依赖本机 .env 中的真实模型
@@ -56,6 +59,11 @@ class APITest(unittest.TestCase):
         self.assertFalse(data["llm_required"])
         self.assertFalse(data["llm_enabled"])
         self.assertGreaterEqual(data["knowledge_facts"], 30)
+        self.assertIn("knowledge_version", data)
+        self.assertGreaterEqual(data["knowledge_total_cards"], data["knowledge_facts"])
+        self.assertIn("pipeline", data)
+        self.assertIn("claim_mode", data)
+        self.assertIn("claim_available", data)
 
     def test_index_page(self):
         with urllib.request.urlopen(self.base + "/", timeout=10) as response:
@@ -93,6 +101,15 @@ class APITest(unittest.TestCase):
         _, data = self.get_json("/api/samples")
         self.assertIsInstance(data, list)
         self.assertGreaterEqual(len(data), 10)
+
+    def test_knowledge_health_topic_filter(self):
+        _, data = self.get_json(
+            "/api/knowledge?health_topic=" + quote("心脑血管") + "&limit=20"
+        )
+        self.assertEqual(data["health_topic"], "心脑血管")
+        self.assertTrue(data["results"])
+        for item in data["results"]:
+            self.assertIn("心脑血管", item["health_topics"])
 
     def test_path_traversal_rejected(self):
         try:

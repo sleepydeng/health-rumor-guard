@@ -117,16 +117,34 @@ class APIHandler(BaseHTTPRequestHandler):
                         status=HTTPStatus.SERVICE_UNAVAILABLE,
                     )
                     return
+                claim_mode = analyzer.claim_settings.mode
+                pipeline = "claims" if claim_mode in {"always", "claims"} and analyzer.llm.enabled else "legacy"
+                mode_label = (
+                    "claims+llm+local_kb"
+                    if pipeline == "claims"
+                    else "llm+rules+rag"
+                    if analyzer.llm.enabled
+                    else "rules+rag (degraded)"
+                )
                 self._send_json(
                     {
                         "status": "ok",
                         "product": "康谣智鉴",
                         "version": __version__,
-                        "mode": "llm+rules+rag" if analyzer.llm.enabled else "rules+rag (degraded)",
+                        "mode": mode_label,
+                        "pipeline": pipeline,
+                        "claim_mode": claim_mode,
+                        "claim_available": analyzer.llm.enabled,
+                        "claim_max_claims": analyzer.claim_settings.max_claims,
+                        "claim_batch_max_items": analyzer.claim_settings.batch_max_items,
+                        "evidence_providers": list(analyzer.claim_settings.providers),
+                        "model_knowledge_enabled": analyzer.llm.enabled,
                         "llm_required": analyzer.require_llm,
                         "llm_enabled": analyzer.llm.enabled,
                         "llm_model": analyzer.llm.settings.model,
                         "knowledge_facts": len(analyzer.kb),
+                        "knowledge_total_cards": getattr(analyzer.kb, "total_cards", len(analyzer.kb)),
+                        "knowledge_version": getattr(analyzer.kb, "fingerprint", ""),
                         "taxonomy_version": analyzer.taxonomy.version,
                     }
                 )
@@ -139,16 +157,21 @@ class APIHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/knowledge":
                 q = (query.get("q") or [""])[0].strip()
+                health_topic = (query.get("health_topic") or [""])[0].strip()
                 try:
                     limit = min(20, max(1, int((query.get("limit") or ["8"])[0])))
                 except ValueError as exc:
                     raise ValueError("limit 必须是整数") from exc
                 analyzer = get_analyzer(require_llm=False)
                 if q:
-                    hits = analyzer.kb.search(q, top_k=limit)
+                    search_k = min(50, limit * 5) if health_topic else limit
+                    hits = analyzer.kb.search(q, top_k=search_k)
+                    if health_topic:
+                        hits = [h for h in hits if health_topic in h.fact.health_topics][:limit]
                     self._send_json(
                         {
                             "query": q,
+                            "health_topic": health_topic,
                             "results": [
                                 {**h.to_public(), "match_type": h.match_type, "score": round(h.score, 4)}
                                 for h in hits
@@ -156,10 +179,14 @@ class APIHandler(BaseHTTPRequestHandler):
                         }
                     )
                 else:
+                    facts = analyzer.kb.facts
+                    if health_topic:
+                        facts = [f for f in facts if health_topic in f.health_topics]
                     self._send_json(
                         {
                             "query": "",
-                            "results": [fact.to_public() for fact in analyzer.kb.facts[:limit]],
+                            "health_topic": health_topic,
+                            "results": [fact.to_public() for fact in facts[:limit]],
                         }
                     )
                 return
@@ -197,10 +224,19 @@ class APIHandler(BaseHTTPRequestHandler):
                 items = body.get("items")
                 if not isinstance(items, list) or not items:
                     raise ValueError("items 必须是非空数组")
-                if len(items) > MAX_BATCH_ITEMS:
-                    raise ValueError(f"单批最多 {MAX_BATCH_ITEMS} 条")
+                use_llm = bool(body.get("use_llm", True))
                 analyzer = get_analyzer()
-                results = analyzer.analyze_batch(items, use_llm=bool(body.get("use_llm", True)))
+                claim_active = (
+                    analyzer.claim_settings.mode in {"always", "claims"}
+                    and use_llm
+                    and analyzer.llm.enabled
+                )
+                limit_items = (
+                    analyzer.claim_settings.batch_max_items if claim_active else MAX_BATCH_ITEMS
+                )
+                if len(items) > limit_items:
+                    raise ValueError(f"单批最多 {limit_items} 条")
+                results = analyzer.analyze_batch(items, use_llm=use_llm)
                 self._send_json({"count": len(results), "results": results})
                 return
             self._error("接口不存在", HTTPStatus.NOT_FOUND)

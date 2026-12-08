@@ -92,7 +92,12 @@ def cmd_analyze(args: argparse.Namespace) -> None:
     else:
         text = args.text or ""
     analyzer = get_analyzer(require_llm=False if args.no_llm else None)
-    result = analyzer.analyze(text, _meta(args), use_llm=not args.no_llm)
+    result = analyzer.analyze(
+        text,
+        _meta(args),
+        use_llm=not args.no_llm,
+        mode=getattr(args, "mode", None),
+    )
     _print_result(result, full_json=args.json)
 
 
@@ -102,7 +107,11 @@ def cmd_batch(args: argparse.Namespace) -> None:
     if not items:
         raise SystemExit("输入文件没有可分析的内容")
     analyzer = get_analyzer(require_llm=False if args.no_llm else None)
-    results = analyzer.analyze_batch(items, use_llm=not args.no_llm)
+    results = analyzer.analyze_batch(
+        items,
+        use_llm=not args.no_llm,
+        mode=getattr(args, "mode", None),
+    )
     if args.out:
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -146,6 +155,12 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("--technique", action="append", help="技术标注，可重复，如 AI换脸")
     analyze.add_argument("--audience", action="append", help="受众标注，可重复，如 老年群体")
     analyze.add_argument("--no-llm", action="store_true", help="降级模式：仅规则+RAG（仅测试/排障）")
+    analyze.add_argument(
+        "--mode",
+        choices=["legacy", "claims", "auto", "off", "always"],
+        default=None,
+        help="研判模式：legacy/claims/auto；默认读取 HRG_CLAIM_MODE",
+    )
     analyze.add_argument("--json", action="store_true", help="输出完整 JSON")
     analyze.set_defaults(func=cmd_analyze)
 
@@ -153,6 +168,12 @@ def build_parser() -> argparse.ArgumentParser:
     batch.add_argument("--file", default=str(SAMPLES_PATH), help="输入 JSONL/JSON")
     batch.add_argument("--out", default="outputs/batch_result.json", help="结果 JSON 输出路径")
     batch.add_argument("--no-llm", action="store_true", help="降级模式：仅规则+RAG（仅测试/排障）")
+    batch.add_argument(
+        "--mode",
+        choices=["legacy", "claims", "auto", "off", "always"],
+        default=None,
+        help="研判模式：legacy/claims/auto；默认读取 HRG_CLAIM_MODE",
+    )
     batch.add_argument("--json", action="store_true")
     batch.set_defaults(func=cmd_batch)
 

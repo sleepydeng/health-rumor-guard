@@ -212,3 +212,21 @@ python scripts/evaluate.py --no-llm
 - 涉及真实名人的案例，需明确“虚构/演示”，避免二次传播；
 - 引用官方指南时保留机构、标题、年份、链接；
 - 标注数据仅用于研究/教学/公益科普，遵守相关平台与版权规定。
+
+---
+
+## 10. claim 级金标准（实验性）
+
+主张-证据管线支持可选的 `gold.claims`（1–3 条）：
+
+```json
+"claims": [
+  {"text_contains": "高血压不用吃降压药", "verdict": "谣言"},
+  {"text_contains": "三个月彻底告别降压药", "verdict": "误导"}
+]
+```
+
+- `text_contains` 必须是原文子串；不要改写原文；
+- `verdict` 只能是 C1 五个枚举值；
+- claim 级标注用于诊断主张抽取/归因，不替代文档级 `gold.verdict`；
+- 文档级 C1 仍是主指标；claim 级指标只在有 `gold.claims` 的样本上计算。

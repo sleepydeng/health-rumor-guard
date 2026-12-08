@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import os
+os.environ.setdefault("HRG_CLAIM_MODE", "off")
 import unittest
 
 from health_rumor.config import LLMSettings
@@ -60,6 +62,8 @@ class PipelineTest(unittest.TestCase):
             self.assertIn(key, result)
         self.assertIn("C12", result["dimensions"])
         self.assertIn("disclaimer", result["meta"])
+        self.assertIn("knowledge_version", result["meta"])
+        self.assertIn("knowledge_total_cards", result["meta"])
         for adjustment in result["risk"]["adjustments"]:
             self.assertIn("effective", adjustment)
 

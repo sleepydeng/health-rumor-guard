@@ -63,7 +63,7 @@
 
 ### 2.4 检索与核验（`retrieval.py`）
 
-- 30 张知识卡，字段包括标题、关键词、谣言模式、支持模式、事实、解释、来源、风险标签；
+- 200 张知识卡（18 个健康主题），字段包括标题、健康主题、关键词、同义词、谣言模式、支持模式、事实、解释、来源、风险标签、状态与复核信息；
 - 中文按“单字 + 二元组”分词，BM25（k1=1.2, b=0.75）；
 - 标题/关键词加权 2 倍；
 - 对每条知识卡做两类匹配：
@@ -75,6 +75,8 @@
   - 辟谣语境（“隔夜菜致癌是谣言”）；
   - 商业转化语境（避免把“别信谣言，买我的产品”误判为纯辟谣）。
 - 返回 `EvidenceHit`：知识卡、BM25 分数、命中片段、支持片段。
+- **槽位保留**：`_select_hits` 在 top-k 内优先保留最佳谣言命中与最佳支持命中，防止真实模式命中被大量 BM25 主题命中挤出；最终证据仍按分数排序。
+- 知识库加载时计算 SHA-256 指纹（`knowledge_version`），并只加载 `status=active` 的卡。
 
 ### 2.5 判定（`pipeline._decide_verdict`）
 
@@ -118,6 +120,24 @@
   - LLM 标签只在规则判“存疑”时参与合并；C4/C6/C8/C10 等高影响标签，只有 LLM 明确判“谣言/误导”时才合并，避免小模型幻觉直接抬高等级；
 - 风险分始终由规则引擎重新计算；
 - 未配置或调用失败时，正式运行直接拒绝分析（503/异常），不静默降级。
+
+### 2.9 主张-证据管线（实验，默认关闭）
+
+`HRG_CLAIM_MODE=off` 为默认，保持上述 legacy 流程。开启 `claims/always` 后：
+
+```text
+规则/KB 先验
+  → LLM 抽取原子主张（ClaimExtractor）
+  → 每主张调用 LocalKBProvider（复用 KnowledgeBase.search）
+  → 一次 ClaimVerifier（本地证据 + 模型知识）
+  → 确定性 ClaimPolicy（证据优先级、model-only 门禁）
+  → 文档级聚合 → 原 score_risk/routing/explain
+```
+
+证据优先级：本地 direct > 本地 semantic > 本地 weak > 规则 > 模型知识 > 元数据。
+模型知识不能覆盖强本地证据、不能单独产出“可信”，且风险上限 69；C4/C6/C8/C10 高影响标签需要本地/规则佐证。所有 claim/evidence 仅存在于请求内。
+
+该模式在 phase2/phase2b 盲测中未超过 `legacy+LLM`，因此默认关闭；实现细节和结果见 [claim_pipeline.md](claim_pipeline.md)。
 
 ## 3. 数据流
 
@@ -180,7 +200,7 @@ query
 
 ## 5. 性能
 
-- 30 张知识卡、BM25 纯 Python：单条通常 < 10 ms；
+- 200 张知识卡、BM25 纯 Python：单条通常 < 50 ms；
 - 规则分类：正则匹配，单条通常 < 5 ms；
 - 规则/RAG 部分单条通常 < 30 ms；含 LLM 时总延迟取决于模型服务（常见 1–10 s）；
 - 批量接口最多 50 条/批；
@@ -201,7 +221,8 @@ query
 | 需求 | 修改位置 |
 |---|---|
 | 新增标签/关键词/权重 | `data/taxonomy.json` |
-| 新增知识卡 | `data/knowledge/facts.jsonl` |
+| 新增知识卡 | `data/knowledge/batches/*.jsonl` → `scripts/import_facts.py` → `data/knowledge/facts.jsonl` |
+| 新增健康主题 | `data/knowledge/health_topics.json` + 卡片 `health_topics` |
 | 替换检索为向量/混合 | `health_rumor/retrieval.py` |
 | 替换分类为模型 | `health_rumor/classifier.py`（保持 `DimensionResult` 接口） |
 | 新增 LLM 供应商 | `health_rumor/llm.py`（OpenAI-compatible 即可） |
@@ -224,6 +245,6 @@ query
 ## 9. 已知技术债
 
 - C6 主要依赖元数据/文本线索，缺少多模态取证。
-- BM25 对同义改写不稳健。
+- BM25 对同义改写不稳健；扩容后 40 条盲测集 C1 仅 47.5%，说明“检索到卡”不等于“模式命中未见表述”。
 - 规则信号存在过拟合风险，需持续用新数据回归。
 - 前端为单页原生 JS，未做组件化；适合演示，不适合大型产品直接复用。
